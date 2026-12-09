@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -81,8 +81,6 @@ jobs:
       # --clobber 允许重发同名 tag 时覆盖旧附件（私钥不变，升级覆盖安装正常）。
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-        permissions:
-          contents: write
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
