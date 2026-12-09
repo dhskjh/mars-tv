@@ -34,6 +34,8 @@ import io.wren.ministream.data.EpgRepository
 import io.wren.ministream.data.HeaderRules
 import io.wren.ministream.data.PlaylistRepository
 import io.wren.ministream.data.Store
+import io.wren.ministream.data.UpdateInfo
+import io.wren.ministream.data.UpdateRepository
 import io.wren.ministream.model.AppSettings
 import io.wren.ministream.model.Channel
 import io.wren.ministream.model.DecodeMode
@@ -194,7 +196,7 @@ private enum class PanelKind(val title: String) {
 /** 面板里的一行 + 选中后要做的事。 */
 private data class PanelEntry(val item: PanelItem, val action: () -> Unit)
 
-private const val APP_VERSION = "0.9.5"
+private const val APP_VERSION = "0.9.6"
 private const val APP_NAME = "MARS TV"
 
 /** 按住确认键多久算「长按」（毫秒）。按时间判定，不依赖遥控器的自动重复事件。 */
@@ -283,6 +285,7 @@ private fun AppRoot(
     /** 播放列表头部带的 x-tvg-url，重新加载节目单时要用。 */
     var playlistEpgUrl by remember { mutableStateOf("") }
 
+
     // ---------------- 设置里管理已保存的源 ----------------
     // 已保存的源以列表样式逐条显示：确认键切换到这一条，行尾带「删除」键。
     /** 焦点是否落在当前行的「删除」键上（遥控器按右键移过去）。 */
@@ -314,6 +317,14 @@ private fun AppRoot(
     val freezer = remember { FrameFreezer() }
     val playSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
 
+    // ---------------- 应用内升级（GitHub Releases） ----------------
+    val updateRepo = remember { UpdateRepository(appContext) }
+    /** null = 未检查；非空 = 检查结果（有更新时携带下载信息）。 */
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    /** 检查/下载时的状态文案，空 = 空闲。 */
+    var updateStatus by remember { mutableStateOf("") }
+    var updateProgress by remember { mutableStateOf(0) }
+
     fun showToast(text: String, error: Boolean = false) {
         toast = text
         toastIsError = error
@@ -323,6 +334,50 @@ private fun AppRoot(
     fun clearToast() {
         toast = ""
         toastSeq++
+    }
+
+    // ---------------- 升级动作 ----------------
+    fun checkUpdate() {
+        if (updateStatus.isNotBlank()) return
+        updateStatus = "正在检查更新…"
+        updateInfo = null
+        scope.launch {
+            val result = updateRepo.check()
+            result.onSuccess { info ->
+                val newer = updateRepo.isNewer(info.versionName, APP_VERSION)
+                updateInfo = info
+                updateStatus = ""
+                if (newer) {
+                    showToast("发现新版本 ${info.versionName}，在关于页确认下载")
+                } else {
+                    showToast("已是最新版本（${APP_VERSION}）")
+                }
+            }.onFailure { e ->
+                updateStatus = ""
+                showToast("检查更新失败：${e.message ?: "未知错误"}", error = true)
+            }
+        }
+    }
+
+    fun downloadAndInstall(info: UpdateInfo) {
+        if (updateStatus.isNotBlank()) return
+        if (!updateRepo.canInstallUnknownApps()) {
+            showToast("请先在系统设置里允许本应用安装未知应用", error = true)
+            return
+        }
+        updateStatus = "正在下载 ${info.versionName}…"
+        updateProgress = 0
+        scope.launch {
+            val result = updateRepo.download(info.apkUrl) { p -> updateProgress = p }
+            result.onSuccess { file ->
+                updateStatus = ""
+                showToast("下载完成，正在调起安装器")
+                updateRepo.install(file)
+            }.onFailure { e ->
+                updateStatus = ""
+                showToast("下载失败：${e.message ?: "未知错误"}", error = true)
+            }
+        }
     }
 
     // ---------------- 退出确认 ----------------
@@ -1080,7 +1135,8 @@ private fun AppRoot(
     // 缓存设置行列表：移动光标只改 settingsRow，不该每次都重建整个列表（含每行 lambda）。
     // key 覆盖所有影响行内容的状态；光标位置不在其中，所以上下移动不会失效。
     val settingsRows: List<SettingsRow> = remember(
-        settings, epg, epgStatus, channels, current, localIp, settingsCategory, settingsVersion
+        settings, epg, epgStatus, channels, current, localIp, settingsCategory, settingsVersion,
+        updateInfo, updateStatus, updateProgress
     ) { when (SettingsCategory.entries.getOrNull(settingsCategory)) {
         SettingsCategory.SOURCES -> buildList<SettingsRow> {
             add(
@@ -1411,6 +1467,32 @@ private fun AppRoot(
                     value = APP_VERSION,
                 )
             )
+            add(
+                SettingsRow.Action(
+                    title = "检查更新",
+                    desc = if (updateStatus.isNotBlank()) updateStatus
+                           else if (updateInfo != null && updateRepo.isNewer(updateInfo!!.versionName, APP_VERSION))
+                               "发现新版本 ${updateInfo!!.versionName} · ${updateInfo!!.publishedAt.take(10)}"
+                           else "从 GitHub Releases 检查最新版本",
+                    onRun = {
+                        val info = updateInfo
+                        if (info != null && updateRepo.isNewer(info.versionName, APP_VERSION) && updateStatus.isBlank()) {
+                            downloadAndInstall(info)
+                        } else {
+                            checkUpdate()
+                        }
+                    },
+                )
+            )
+            if (updateInfo != null && updateStatus.isNotBlank() && updateProgress > 0) {
+                add(
+                    SettingsRow.Info(
+                        title = "下载进度",
+                        desc = updateInfo!!.versionName,
+                        value = "$updateProgress%",
+                    )
+                )
+            }
             add(
                 SettingsRow.Info(
                     title = "播放内核",
