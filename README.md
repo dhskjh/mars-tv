@@ -6,6 +6,12 @@
 
 > 前身是 MiniStream，v0.9 起更名为 MARS TV。代码全部原创编写，未复用任何第三方 TV 项目的代码或品牌素材。
 
+## 下载安装
+
+不想自己编译的话，直接到 [Releases](https://github.com/dhskjh/mars-tv/releases) 下载最新版的 `MARS-TV-v*.apk`，传到机顶盒/电视上安装即可（Android 5.0+）。Release 里的 APK 都是**已签名**的正式包，可以覆盖安装升级。
+
+> 每次打 `v*` tag，GitHub Actions 会自动构建、签名并发布到 Releases；签名私钥只存在仓库 Secrets 中，不会出现在源码里。
+
 ---
 
 ## 功能特性
