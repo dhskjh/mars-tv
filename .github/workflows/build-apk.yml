@@ -23,11 +23,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # GitHub ubuntu runner 已预装 Android SDK，直接用预装的 sdkmanager 安装所需版本。
+      # 不用 android-actions/setup-android@v3：它初始化时的 sdkmanager --update
+      # 在部分 runner 镜像上会因 "Failed to find package 'tools'" 失败。
       - name: Install Android platform + build-tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       # 用 setup-gradle 提供 gradle 命令，避免依赖仓库里是否带 gradle-wrapper.jar
       - name: Set up Gradle
