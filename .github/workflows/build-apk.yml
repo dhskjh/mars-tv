@@ -39,13 +39,57 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release-unsigned.apk app-release-unsigned.apk
+      # 签名密钥放在仓库 Secrets，只有 push / tag / 手动触发能用。
+      # pull_request（尤其 fork）不签名：既拿不到密钥，也不该有签名能力。
+      - name: Sign APK
+        if: github.event_name != 'pull_request'
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          echo "$KS_B64" | base64 -d > signing.jks
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          APK_NAME="MARS-TV-v${VERSION}.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks signing.jks \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass pass:"$KS_PASS" \
+            --key-pass pass:"$KS_PASS" \
+            --out "$APK_NAME" \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK_NAME"
+          echo "签名完成：$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          rm -f signing.jks
+
+      - name: Prepare unsigned APK (pull request)
+        if: github.event_name == 'pull_request'
+        run: |
+          cp app/build/outputs/apk/release/app-release-unsigned.apk mars-tv-unsigned.apk
+          echo "APK_NAME=mars-tv-unsigned.apk" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: mars-tv-apk
-          path: app-release-unsigned.apk
+          path: ${{ env.APK_NAME }}
           if-no-files-found: error
           retention-days: 30
+
+      # 打 v* tag 时自动创建/更新 Release，把签名 APK 作为公开附件。
+      # --clobber 允许重发同名 tag 时覆盖旧附件（私钥不变，升级覆盖安装正常）。
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+        permissions:
+          contents: write
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${{ env.APK_NAME }}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${{ env.APK_NAME }}" \
+              --title "MARS TV ${GITHUB_REF_NAME}" \
+              --notes "MARS TV ${GITHUB_REF_NAME} 已签名 APK，可直接下载安装。源码与构建说明见 README。"
+          fi
