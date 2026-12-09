@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MiniStream" parent="android:style/Theme.Material.NoActionBar">
+        <!-- 冷启动体感优化：进程一 fork 系统就用这张图填充窗口，
+             不用等 Compose 首帧（实测那要 1 秒多），用户点开立即看到蓝底电视。 -->
+        <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="android:colorAccent">#6BA8FF</item>
+    </style>
+</resources>

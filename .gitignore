@@ -1,0 +1,29 @@
+# 构建产物
+**/build/
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+local.properties
+
+# APK 与签名产物（签名密钥绝不入库）
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+*.pem
+*.b64
+*.sig
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 日志与临时
+*.log
+*.tmp

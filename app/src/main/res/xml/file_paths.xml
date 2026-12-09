@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 只分享 cache 目录，更新包下载在 cache/update.apk -->
+    <cache-path name="update" path="update.apk" />
+</paths>

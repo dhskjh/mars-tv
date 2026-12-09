@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  冷启动占位图：夜色山峦，纯色分层（不用渐变，兼容 minSdk 23 的 vector）。
+  画在 1920x1080 的视口里，Compose 那边按 Crop 铺满。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1920dp"
+    android:height="1080dp"
+    android:viewportWidth="1920"
+    android:viewportHeight="1080">
+
+    <!-- 夜空 -->
+    <path
+        android:fillColor="#0E1726"
+        android:pathData="M0,0h1920v1080h-1920z" />
+
+    <!-- 星点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M296,180a4,4 0 1,1 8,0a4,4 0 1,1 -8,0z
+                          M520,120a3,3 0 1,1 6,0a3,3 0 1,1 -6,0z
+                          M760,210a4,4 0 1,1 8,0a4,4 0 1,1 -8,0z
+                          M1010,110a3,3 0 1,1 6,0a3,3 0 1,1 -6,0z
+                          M1230,240a4,4 0 1,1 8,0a4,4 0 1,1 -8,0z
+                          M1700,150a3,3 0 1,1 6,0a3,3 0 1,1 -6,0z
+                          M180,340a3,3 0 1,1 6,0a3,3 0 1,1 -6,0z
+                          M880,330a3,3 0 1,1 6,0a3,3 0 1,1 -6,0z" />
+
+    <!-- 月亮 -->
+    <path
+        android:fillColor="#F2C879"
+        android:pathData="M1370,300a110,110 0 1,1 220,0a110,110 0 1,1 -220,0z" />
+
+    <!-- 远山 -->
+    <path
+        android:fillColor="#1B2C44"
+        android:pathData="M0,720L260,520L430,640L640,430L860,620L1090,470L1320,640L1560,500L1780,620L1920,560L1920,1080L0,1080Z" />
+
+    <!-- 中景山 -->
+    <path
+        android:fillColor="#162336"
+        android:pathData="M0,820L200,700L420,790L620,660L840,800L1080,690L1300,810L1520,700L1740,800L1920,740L1920,1080L0,1080Z" />
+
+    <!-- 近处丘陵 -->
+    <path
+        android:fillColor="#0C1622"
+        android:pathData="M0,940L300,860L560,930L860,850L1160,930L1460,860L1700,920L1920,880L1920,1080L0,1080Z" />
+</vector>
