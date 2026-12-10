@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- 只分享 cache 目录，更新包下载在 cache/update.apk -->
-    <cache-path name="update" path="update.apk" />
+    <!--
+      分享 cache 根目录，更新包下载在 cache/update.apk。
+      注意：path 必须是目录（"."）而不是具体文件名，否则 androidx FileProvider
+      会把 root 指向该文件本身，getUriForFile 计算相对路径时
+      substring(rootPath.length()+1) 会越界崩溃（length=46, index=47）。
+    -->
+    <cache-path name="update" path="." />
 </paths>

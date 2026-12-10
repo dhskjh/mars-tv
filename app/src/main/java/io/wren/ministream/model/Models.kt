@@ -85,6 +85,14 @@ data class AppSettings(
     val keepLastFrame: Boolean = true,
     /** 备份文件目录（绝对路径）；留空则用 app 专属外部目录的 backup 子目录。 */
     val backupDir: String = "",
+    /** 开机自启：开机广播后自动打开 MARS TV。 */
+    val autoStart: Boolean = false,
+    /** 画中画总开关：按 HOME 时以小窗继续播放（Android 8+）。 */
+    val pipEnabled: Boolean = false,
+    /** 多画面总开关：关掉后入口不显示，也不会创建多路播放器。 */
+    val multiViewEnabled: Boolean = false,
+    /** 多画面布局：最多 4 宫格（1 / 2 / 4）。 */
+    val multiViewLayout: Int = 4,
 )
 
 @Serializable

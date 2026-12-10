@@ -62,6 +62,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     MENU("菜单", "原来主菜单里的功能入口"),
     NETWORK("网络与配对", "快速切台服务器与手机配对"),
     ADVANCED("高级", "请求头、缓存与重置"),
+    EXTRA("扩展功能", "开机自启、画中画、多画面"),
     ABOUT("关于", "版本与已知限制"),
 }
 
@@ -145,6 +146,7 @@ private val SettingsCategory.icon: ImageVector
         SettingsCategory.MENU -> Icons.Filled.Menu
         SettingsCategory.NETWORK -> Icons.Filled.Phone
         SettingsCategory.ADVANCED -> Icons.Filled.Build
+        SettingsCategory.EXTRA -> Icons.Filled.PlayArrow
         SettingsCategory.ABOUT -> Icons.Filled.Info
     }
 
