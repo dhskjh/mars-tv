@@ -43,7 +43,6 @@ import io.wren.ministream.model.HistoryEntry
 import io.wren.ministream.model.NowNext
 import io.wren.ministream.pairing.PairingServer
 import io.wren.ministream.player.FrameFreezer
-import io.wren.ministream.player.MultiViewEngine
 import io.wren.ministream.player.PlayConfig
 import io.wren.ministream.player.PlayerEngine
 import io.wren.ministream.ui.AddSourceScreen
@@ -60,7 +59,6 @@ import io.wren.ministream.ui.DirEntry
 import io.wren.ministream.ui.ExitConfirmDialog
 import io.wren.ministream.ui.LoadingScreen
 import io.wren.ministream.ui.MiniStreamTheme
-import io.wren.ministream.ui.MultiViewScreen
 import io.wren.ministream.ui.NetSpeed
 import io.wren.ministream.ui.PanelItem
 import io.wren.ministream.ui.PlayInfoBlock
@@ -93,28 +91,6 @@ class MainActivity : ComponentActivity() {
     private var engine: PlayerEngine? = null
     private var engineState = mutableStateOf<PlayerEngine?>(null)
     private var pairingServer: PairingServer? = null
-
-    /** 多画面引擎：由设置开关控制创建，最多 4 路独立播放器。 */
-    @androidx.media3.common.util.UnstableApi
-    private var multiView: MultiViewEngine? = null
-    @androidx.media3.common.util.UnstableApi
-    private var multiViewState = mutableStateOf<MultiViewEngine?>(null)
-
-    @androidx.media3.common.util.UnstableApi
-    fun ensureMultiView(): MultiViewEngine {
-        multiView?.let { return it }
-        return MultiViewEngine(this, store.settings).also {
-            multiView = it
-            multiViewState.value = it
-        }
-    }
-
-    @androidx.media3.common.util.UnstableApi
-    fun releaseMultiView() {
-        multiView?.release()
-        multiView = null
-        multiViewState.value = null
-    }
 
     /**
      * 按键统一在这里拦：Compose 的 onPreviewKeyEvent 依赖焦点，
@@ -161,9 +137,6 @@ class MainActivity : ComponentActivity() {
                     engine = engineState.value,
                     ensureEngine = { ensureEngine().also { engineState.value = it } },
                     releaseEngine = { releaseEngine() },
-                    multiView = multiViewState.value,
-                    ensureMultiView = { ensureMultiView() },
-                    releaseMultiView = { releaseMultiView() },
                     startPairing = { startPairing() },
                     stopPairing = { pairingServer?.stop(); pairingServer = null },
                 )
@@ -202,40 +175,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * 按 HOME 键退到后台时，如果设置里开了「画中画」且正在播放，进入小窗继续看。
-     * 只有 Android 8+ 支持；开关默认关闭，避免误触发。
-     */
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
-        if (!store.settings.pipEnabled) return
-        // 只在真正有画面在播时进画中画，启动图/设置页不退
-        if (engine?.player?.isPlaying != true) return
-        runCatching {
-            enterPictureInPictureMode(
-                android.app.PictureInPictureParams.Builder().build()
-            )
-        }.onFailure { android.util.Log.w("MARSPiP", "进入画中画失败：${it.message}") }
-    }
-
-    /** 画中画模式下把控制界面让出来（Compose 会收到窗口尺寸变化）。 */
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        android.util.Log.i("MARSPiP", "画中画模式=$isInPictureInPictureMode")
-    }
-
     override fun onDestroy() {
         pairingServer?.stop()
         engine?.release()
-        @androidx.media3.common.util.UnstableApi
-        multiView?.release()
         scope.cancel()
         super.onDestroy()
     }
 }
 
-private enum class Mode { PLAYING, OVERLAY, PANEL, SETTINGS, ADD_SOURCE, MULTIVIEW }
+private enum class Mode { PLAYING, OVERLAY, PANEL, SETTINGS, ADD_SOURCE }
 
 private enum class PanelKind(val title: String) {
     SOURCES("直播源"),
@@ -248,7 +196,7 @@ private enum class PanelKind(val title: String) {
 /** 面板里的一行 + 选中后要做的事。 */
 private data class PanelEntry(val item: PanelItem, val action: () -> Unit)
 
-private const val APP_VERSION = "0.9.7"
+private const val APP_VERSION = "0.9.8"
 private const val APP_NAME = "MARS TV"
 
 /** 按住确认键多久算「长按」（毫秒）。按时间判定，不依赖遥控器的自动重复事件。 */
@@ -280,9 +228,6 @@ private fun AppRoot(
     engine: PlayerEngine?,
     ensureEngine: () -> PlayerEngine,
     releaseEngine: () -> Unit,
-    multiView: MultiViewEngine?,
-    ensureMultiView: () -> MultiViewEngine,
-    releaseMultiView: () -> Unit,
     startPairing: () -> Unit,
     stopPairing: () -> Unit,
 ) {
@@ -305,8 +250,6 @@ private fun AppRoot(
     var panelIndex by remember { mutableStateOf(0) }
     /** 面板关掉后回到哪个界面（设置页 / 选台浮层）。 */
     var panelReturn by remember { mutableStateOf(Mode.PLAYING) }
-    /** 选台浮层关掉后回到哪个界面：单画面 / 多画面。 */
-    var overlayReturn by remember { mutableStateOf(Mode.PLAYING) }
 
     var toast by remember { mutableStateOf("") }
     var toastIsError by remember { mutableStateOf(false) }
@@ -382,14 +325,6 @@ private fun AppRoot(
     /** 检查/下载时的状态文案，空 = 空闲。 */
     var updateStatus by remember { mutableStateOf("") }
     var updateProgress by remember { mutableStateOf(0) }
-
-    // ---------------- 多画面（宫格） ----------------
-    /** 当前高亮的格子下标（0..count-1），确认键在这里换台。 */
-    var mvFocus by remember { mutableStateOf(0) }
-    /** 每格当前播放的频道名，画在角标上。 */
-    var mvNames by remember { mutableStateOf(listOf("", "", "", "")) }
-    /** 多画面时选台浮层要作用到哪个格子；-1 表示单画面。 */
-    var mvTarget by remember { mutableStateOf(-1) }
 
     fun showToast(text: String, error: Boolean = false) {
         toast = text
@@ -607,71 +542,6 @@ private fun AppRoot(
         store.record(
             HistoryEntry(ch.id, ch.name, url, watchedAt = System.currentTimeMillis())
         )
-    }
-
-    // ---------------- 多画面（宫格） ----------------
-
-    /** 解析某频道的主线路 URL 与播放配置（请求头 / FCC），供格子换台复用。 */
-    fun resolveStream(ch: Channel): Pair<String, PlayConfig>? {
-        val src = store.settings.currentSource
-        val stream = ch.streams.firstOrNull() ?: return null
-        val url = stream.url
-        if (url.isBlank()) return null
-        val headers = HeaderRules.resolve(
-            url,
-            HeaderRules.parse(store.getChannelHeaders(ch.id, src)),
-            store.getHeaderRules(Store.LEVEL_PLAYLIST),
-            store.getHeaderRules(Store.LEVEL_GLOBAL),
-        ) + stream.headers
-        val fcc = if (settings.fccEnabled) {
-            stream.fcc.takeIf { it.isNotBlank() } ?: settings.fccServer
-        } else ""
-        return url to PlayConfig(fcc = fcc, headers = headers)
-    }
-
-    /** 进入多画面：按设置的宫格数创建对应格子，前 N 个频道依次填入。 */
-    fun enterMultiView() {
-        if (!settings.multiViewEnabled) {
-            showToast("请先在「设置 → 多画面」里打开多画面总开关", true)
-            return
-        }
-        val vm = ensureMultiView()
-        val n = settings.multiViewLayout.coerceIn(1, 4)
-        vm.setCount(n)
-        mvFocus = 0
-        // 从当前频道开始，往后取 n 个频道分别填进格子
-        val all = channels
-        val startIdx = all.indexOfFirst { it.id == current?.id }.coerceAtLeast(0)
-        val names = mutableListOf<String>()
-        for (i in 0 until n) {
-            val ch = all.getOrNull((startIdx + i) % all.size.coerceAtLeast(1))
-            if (ch != null) {
-                resolveStream(ch)?.let { (url, cfg) -> vm.play(i, url, cfg) }
-                names += ch.name
-            } else names += ""
-        }
-        mvNames = names + List(4 - names.size) { "" }
-        // 暂停单画面主播放器，避免同一路流被解两次
-        engine?.player?.pause()
-        mode = Mode.MULTIVIEW
-        osdVisible = true
-    }
-
-    /** 退出多画面：释放多路播放器，恢复单画面播放。 */
-    fun exitMultiView() {
-        releaseMultiView()
-        mode = Mode.PLAYING
-        current?.let { playStream(it) }
-        showToast("已退出多画面")
-    }
-
-    /** 在指定格子播放某频道（选台浮层确认时调用）。 */
-    fun playInCell(index: Int, ch: Channel) {
-        val vm = multiView ?: return
-        resolveStream(ch)?.let { (url, cfg) -> vm.play(index, url, cfg) }
-        val updated = mvNames.toMutableList()
-        updated[index] = ch.name
-        mvNames = updated
     }
 
     /**
@@ -1601,51 +1471,6 @@ private fun AppRoot(
                     },
                 )
             )
-            add(
-                SettingsRow.Toggle(
-                    title = "画中画",
-                    desc = "按 HOME 退到后台时以小窗继续播放（Android 8+）",
-                    checked = settings.pipEnabled,
-                    onToggle = { on ->
-                        applySettings(settings.copy(pipEnabled = on), if (on) "画中画已开启" else "画中画已关闭")
-                    },
-                )
-            )
-            add(
-                SettingsRow.Toggle(
-                    title = "多画面总开关",
-                    desc = "关掉后不显示多画面入口，也不会创建多路播放器",
-                    checked = settings.multiViewEnabled,
-                    onToggle = { on ->
-                        if (!on && mode == Mode.MULTIVIEW) exitMultiView()
-                        applySettings(settings.copy(multiViewEnabled = on), if (on) "多画面已开启" else "多画面已关闭")
-                    },
-                )
-            )
-            if (settings.multiViewEnabled) {
-                add(
-                    SettingsRow.Choice(
-                        title = "多画面布局",
-                        desc = "同时播放几个画面；路数越多对解码器压力越大",
-                        value = when (settings.multiViewLayout) {
-                            1 -> "单画面"
-                            2 -> "二宫格"
-                            else -> "四宫格"
-                        },
-                        onCycle = {
-                            val next = when (settings.multiViewLayout) { 1 -> 2; 2 -> 4; else -> 1 }
-                            applySettings(settings.copy(multiViewLayout = next), "布局已切换为 $next 画面")
-                        },
-                    )
-                )
-                add(
-                    SettingsRow.Action(
-                        title = "进入多画面",
-                        desc = "立即按当前布局打开多路同看；播放页按菜单键也能进",
-                        onRun = { enterMultiView() },
-                    )
-                )
-            }
         }
 
         SettingsCategory.ABOUT -> buildList<SettingsRow> {
@@ -1693,7 +1518,7 @@ private fun AppRoot(
                 SettingsRow.Info(
                     title = "已知限制",
                     desc = "按需求未实现的功能",
-                    value = "回看/时移、字幕、画中画、开机自启",
+                    value = "回看/时移、字幕",
                 )
             )
         }
@@ -1760,15 +1585,8 @@ private fun AppRoot(
                 focusEpgColumn -> Unit
                 focusChannelColumn -> {
                     val ch = groups.getOrNull(groupIndex)?.channels?.getOrNull(channelIndex)
-                    if (mvTarget >= 0 && mode == Mode.OVERLAY) {
-                        // 从多画面进来的选台：只替换高亮格子，不退出多画面
-                        if (ch != null) playInCell(mvTarget, ch)
-                        mvTarget = -1
-                        mode = Mode.MULTIVIEW
-                    } else {
-                        if (ch != null) playStream(ch)
-                        mode = Mode.PLAYING
-                    }
+                    if (ch != null) playStream(ch)
+                    mode = Mode.PLAYING
                     osdVisible = true
                 }
                 else -> focusChannelColumn = true
@@ -1970,13 +1788,6 @@ private fun AppRoot(
                     engine?.player?.let { it.playWhenReady = !it.playWhenReady }
                     osdVisible = true
                 }
-                // 多画面快捷入口：快进键 / TV 键（开关关闭时这两个键不响应，交给系统）
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_TV -> {
-                    if (settings.multiViewEnabled) {
-                        enterMultiView()
-                        true
-                    } else handled = false
-                }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> osdVisible = true
                 // 数字键直接选台：按 1-3 位频道号，2 秒不按或满 3 位就跳
                 KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3,
@@ -1986,43 +1797,6 @@ private fun AppRoot(
                 KeyEvent.KEYCODE_NUMPAD_3, KeyEvent.KEYCODE_NUMPAD_4, KeyEvent.KEYCODE_NUMPAD_5,
                 KeyEvent.KEYCODE_NUMPAD_6, KeyEvent.KEYCODE_NUMPAD_7, KeyEvent.KEYCODE_NUMPAD_8,
                 KeyEvent.KEYCODE_NUMPAD_9 -> onDigit(code - KeyEvent.KEYCODE_NUMPAD_0)
-                else -> handled = false
-            }
-
-            Mode.MULTIVIEW -> when (code) {
-                // 上下左右切换高亮格子；1/2/4 宫格按实际格子数循环
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    val n = multiView?.count ?: 1
-                    if (n > 1) {
-                        val step = if (code == KeyEvent.KEYCODE_DPAD_DOWN ||
-                            code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
-                        mvFocus = (mvFocus + step + n) % n
-                    }
-                    osdVisible = true
-                }
-                // 确认键：把高亮格子切到选台浮层，选台后只换这一格
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (!repeat) {
-                        mvTarget = mvFocus
-                        syncIndicesToCurrent()
-                        focusChannelColumn = true
-                        focusEpgColumn = false
-                        epgCursor = -1
-                        // 借用 OVERLAY 浮层选台，返回时回到 MULTIVIEW
-                        overlayReturn = Mode.MULTIVIEW
-                        mode = Mode.OVERLAY
-                        osdVisible = true
-                    }
-                }
-                KeyEvent.KEYCODE_MENU -> openSettings()
-                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_TV -> {
-                    if (!repeat) exitMultiView()
-                }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    multiView?.setPlayWhenReady(multiView?.allCells()?.firstOrNull()?.engine?.player?.playWhenReady != true)
-                    osdVisible = true
-                }
                 else -> handled = false
             }
 
@@ -2086,10 +1860,7 @@ private fun AppRoot(
                 }
                 KeyEvent.KEYCODE_MENU -> openSettings()
                 // 浮层开着时返回键只负责关浮层，不参与退出流程
-                KeyEvent.KEYCODE_BACK -> {
-                    mode = if (mvTarget >= 0) Mode.MULTIVIEW else overlayReturn
-                    mvTarget = -1
-                }
+                KeyEvent.KEYCODE_BACK -> mode = Mode.PLAYING
                 else -> handled = false
             }
 
@@ -2219,14 +1990,7 @@ private fun AppRoot(
                 handleKey(native.keyCode, native.repeatCount > 0)
             }
     ) {
-        if (mode == Mode.MULTIVIEW && multiView != null) {
-            MultiViewScreen(
-                vm = multiView,
-                focused = mvFocus,
-                cellNames = mvNames,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (engine != null) {
+        if (engine != null) {
             PlayerScreen(
                 engine = engine,
                 aspect = aspect,
@@ -2307,15 +2071,8 @@ private fun AppRoot(
                 },
                 onChannelClick = {
                     channelIndex = it
-                    val ch = groups.getOrNull(groupIndex)?.channels?.getOrNull(it)
-                    if (mvTarget >= 0) {
-                        if (ch != null) playInCell(mvTarget, ch)
-                        mvTarget = -1
-                        mode = Mode.MULTIVIEW
-                    } else {
-                        if (ch != null) playStream(ch)
-                        mode = Mode.PLAYING
-                    }
+                    groups.getOrNull(groupIndex)?.channels?.getOrNull(it)?.let { ch -> playStream(ch) }
+                    mode = Mode.PLAYING
                     osdVisible = true
                 },
                 modifier = Modifier
@@ -2332,7 +2089,6 @@ private fun AppRoot(
                 )
             }
 
-            Mode.MULTIVIEW -> Unit // 画面已在上面的 MultiViewScreen 渲染
             Mode.SETTINGS -> Unit
             Mode.ADD_SOURCE -> Unit
             Mode.PLAYING -> Unit
